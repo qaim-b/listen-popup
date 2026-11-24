@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <title>Listen Popup</title>
+  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="home.css">
+</head>
+<body class="home">
+  <div class="page">
+    <header class="top">
+      <h1>Listen Popup</h1>
+      <p class="lede">Live captions of both sides of a call, as text messages. Copy them with one key. Speech is turned into text on this computer and never leaves it.</p>
+    </header>
+
+    <section class="hero" id="hero" aria-live="polite">
+      <div id="setup" hidden>
+        <h2>One-time setup</h2>
+        <p id="setup-text"></p>
+        <div class="bar" role="progressbar" aria-label="Setup progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="setup-bar"></span></div>
+        <p class="small" id="setup-step"></p>
+        <button class="btn" id="setup-retry" type="button" hidden>Try again</button>
+      </div>
+      <div id="ready" hidden>
+        <button class="listen" id="listen" type="button">Listen mode</button>
+        <p class="small" id="listen-note"></p>
+        <div class="live" id="live" hidden><span class="dot" aria-hidden="true"></span><span id="live-text">Listening</span><button class="btn" id="show" type="button">Show popup</button></div>
+        <ul class="keys-line" id="keys"></ul>
+      </div>
+    </section>
+
+    <section class="sessions" id="list-view">
+      <h2>Sessions</h2>
+      <ul class="rows" id="rows"></ul>
+      <p class="empty" id="empty" hidden>Your sessions show here after you press End. They stay on this computer.</p>
+    </section>
+
+    <section class="session" id="session-view" hidden>
+      <div class="session-head">
+        <button class="btn" id="back" type="button">← Sessions</button>
+        <div class="session-title"><h2 id="session-title"></h2><p class="small" id="session-meta"></p></div>
+        <button class="btn primary" id="copy-all" type="button">Copy all</button>
+        <button class="btn danger" id="delete" type="button">Delete</button>
+      </div>
+      <div class="transcript feed" id="transcript"></div>
+    </section>
+  </div>
+  <script src="home.js"></script>
+</body>
+</html>

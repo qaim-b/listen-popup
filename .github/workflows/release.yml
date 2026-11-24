@@ -1,0 +1,72 @@
+# Builds the downloads: a Windows installer and a Mac app (Apple Silicon), on every tag like v1.0.0 (or by hand from the Actions tab).
+# The Mac app carries its own speech engine, compiled here from a pinned whisper.cpp commit with Metal; Windows downloads its engine
+# on first launch. Tagged builds are attached to a GitHub release.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx electron-builder --win --publish never
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/*.exe, if-no-files-found: error }
+
+  mac:
+    needs: test
+    runs-on: macos-14
+    env:
+      WHISPER_TAG: v1.9.5
+      WHISPER_COMMIT: d1be6fde11ac6e0407606b4e42fe72d34add8037
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - name: Build the speech engine (whisper.cpp with Metal)
+        run: |
+          git clone --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp.git "$RUNNER_TEMP/whisper.cpp"
+          test "$(git -C "$RUNNER_TEMP/whisper.cpp" rev-parse HEAD)" = "$WHISPER_COMMIT"
+          cmake -S "$RUNNER_TEMP/whisper.cpp" -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DWHISPER_BUILD_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/build" --config Release --target whisper-server -j 4
+          mkdir -p engine-mac
+          cp "$(find "$RUNNER_TEMP/build" -type f -name whisper-server | head -1)" engine-mac/whisper-server
+          chmod 755 engine-mac/whisper-server
+          engine-mac/whisper-server --help > /dev/null
+      - run: npm ci
+      - run: npx electron-builder --mac --publish never
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: dist/*.dmg, if-no-files-found: error }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out }
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            out/windows/*.exe
+            out/mac/*.dmg

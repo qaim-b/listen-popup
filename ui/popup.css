@@ -1,0 +1,59 @@
+/* The live popup: a light, slightly see-through card at the top of the screen, the conversation as text messages (their words in grey
+   bubbles on the left, mine in light blue bubbles on the right), three copy buttons. Contrast: the words 12:1 or more on their bubbles,
+   the names and the words still being said 4.5:1 or more. */
+:root {
+  --card: rgba(255, 255, 255, .86); --line: rgba(20, 24, 40, .1); --ink: #15171c; --muted: #5d6270;
+  --them: #e9e9ee; --them-ink: #15171c; --me: #cfe2ff; --me-ink: #0f2547; --me-live: #3d5378;
+  --btn: #f2f3f6; --btn-hover: #e8eaef; --primary: #2563eb; --primary-hover: #1d54d6; --done: #e5f5eb; --done-ink: #17643a; --rec: #b4271c;
+  --font: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }   /* a part that is hidden stays hidden, whatever its layout */
+html, body { height: 100%; margin: 0; background: transparent; overflow: hidden; font-family: var(--font); color: var(--ink); }
+.card { position: absolute; inset: 6px; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 16px; background: var(--card); box-shadow: 0 10px 30px rgba(20, 24, 40, .18); overflow: hidden; }
+
+.dock { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px; border-bottom: 1px solid var(--line); background: rgba(255, 255, 255, .92); -webkit-app-region: drag; user-select: none; }
+.no-drag, .dock button { -webkit-app-region: no-drag; }
+.grip { width: 26px; height: 4px; border-radius: 2px; background: #1f2330; opacity: .22; }
+.rec { font: 600 12.5px/1 var(--font); color: var(--rec); font-variant-numeric: tabular-nums; }
+.spacer { flex: 1; }
+.dock-btn { height: 28px; padding: 0 12px; border: 1px solid rgba(20, 24, 40, .16); border-radius: 8px; background: transparent; color: #1f2330; font: 500 12.5px/1 var(--font); cursor: pointer; transition: background-color 120ms; }
+.dock-btn:hover { background: rgba(20, 24, 40, .06); }
+.dock-btn.end { border-color: rgba(200, 50, 40, .3); background: rgba(220, 60, 50, .08); color: var(--rec); }
+.dock-btn.end:hover { background: rgba(220, 60, 50, .14); }
+.dock-btn:disabled { opacity: .6; cursor: default; }
+button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.keys { position: relative; }
+.bulb { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: transparent; color: #b26b00; cursor: help; }
+.bulb:hover { background: rgba(178, 107, 0, .1); }
+.keys-card { position: absolute; top: 34px; right: -60px; z-index: 5; width: 270px; padding: 10px 12px; border: 1px solid rgba(20, 24, 40, .12); border-radius: 10px; background: #fff; box-shadow: 0 10px 28px rgba(20, 24, 40, .2); font-size: 12.5px; color: #1f2330; opacity: 0; visibility: hidden; transition: opacity 120ms; }
+.keys:hover .keys-card, .keys:focus-within .keys-card { opacity: 1; visibility: visible; }
+.keys-card b { display: block; margin-bottom: 6px; font-weight: 600; color: var(--muted); }
+.key-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+kbd { min-width: 74px; padding: 2px 6px; border: 1px solid rgba(20, 24, 40, .16); border-radius: 5px; background: var(--btn); font: 600 11.5px/1.4 ui-monospace, 'Cascadia Mono', Consolas, monospace; text-align: center; }
+
+.warn { padding: 7px 14px; border-bottom: 1px solid rgba(178, 107, 0, .35); background: #fff4d6; color: #7a4d00; font-size: 12.5px; line-height: 1.4; }
+
+.feed { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 12px; overflow-y: auto; scrollbar-color: rgba(20, 24, 40, .22) transparent; }
+.turn { display: flex; flex-direction: column; gap: 3px; max-width: 86%; }
+.turn.them { align-self: flex-start; align-items: flex-start; }
+.turn.me { align-self: flex-end; align-items: flex-end; }
+.who { padding: 0 10px; font: 700 10.5px/1.2 var(--font); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.bubble { margin: 0; overflow-wrap: anywhere; }
+.them .bubble { padding: 8px 13px 9px; border-radius: 18px 18px 18px 6px; background: var(--them); color: var(--them-ink); font-size: 18px; font-weight: 500; line-height: 1.4; }
+.me .bubble { padding: 7px 12px 8px; border-radius: 18px 18px 6px 18px; background: var(--me); color: var(--me-ink); font-size: 15px; line-height: 1.4; }
+.saying { font-style: italic; color: var(--muted); }
+.me .saying { color: var(--me-live); }
+.saying::after { content: ' …'; }
+.wait { margin: auto 8px; color: #4f5462; font-size: 14px; line-height: 1.5; text-align: center; }
+
+.actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 10px 12px 12px; border-top: 1px solid var(--line); }
+.copy { display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 48px; padding: 7px 6px; border: 1px solid rgba(20, 24, 40, .14); border-radius: 10px; background: var(--btn); color: #1f2330; font: 600 13px/1.2 var(--font); cursor: pointer; transition: background-color 120ms, border-color 120ms; }
+.copy:hover { border-color: rgba(20, 24, 40, .22); background: var(--btn-hover); }
+.copy.primary { border-color: transparent; background: var(--primary); color: #fff; }
+.copy.primary:hover { background: var(--primary-hover); }
+.copy .key { font: 500 10.5px/1.2 ui-monospace, 'Cascadia Mono', Consolas, monospace; opacity: .8; }
+.copy.done { border-color: #9fd5b3; background: var(--done); color: var(--done-ink); }
+.copy.none { border-color: rgba(20, 24, 40, .14); background: var(--btn); color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
