@@ -1,0 +1,40 @@
+{
+  "name": "listen-popup",
+  "productName": "Listen Popup",
+  "version": "1.0.0",
+  "description": "Live captions of both sides of a call, as text messages, copied with one key. Speech is turned into text on your own computer.",
+  "main": "main.cjs",
+  "license": "MIT",
+  "author": "Listen Popup contributors",
+  "scripts": {
+    "start": "node scripts/start.cjs",
+    "test": "node --test \"tests/*.test.cjs\"",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "43.7.7",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "io.github.listenpopup",
+    "productName": "Listen Popup",
+    "files": ["main.cjs", "preload.cjs", "lib/**", "ui/**", "package.json"],
+    "directories": { "output": "dist" },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "artifactName": "Listen-Popup-Setup-${version}.exe" },
+    "nsis": { "oneClick": true, "perMachine": false, "shortcutName": "Listen Popup" },
+    "mac": {
+      "target": [{ "target": "dmg", "arch": ["arm64"] }],
+      "category": "public.app-category.productivity",
+      "artifactName": "Listen-Popup-${version}-mac.dmg",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "extraResources": [{ "from": "engine-mac", "to": "engine" }],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Listen Popup writes down what you say, on this Mac.",
+        "NSAudioCaptureUsageDescription": "Listen Popup writes down what the other side of a call says, on this Mac."
+      }
+    },
+    "linux": { "target": [{ "target": "AppImage", "arch": ["x64"] }], "category": "Utility", "artifactName": "Listen-Popup-${version}.AppImage" }
+  }
+}
