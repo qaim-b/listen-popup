@@ -28,15 +28,17 @@ On a Mac, allow the **Microphone** and **Screen & System Audio Recording** permi
 ## Using it
 
 - **Listen mode** opens the popup at the top of your screen. It stays on top of other windows, and you can drag it by its top bar or resize it.
-- **Copy keys** work anywhere, even with the popup hidden or after you press End:
+- **Copy keys** work anywhere, even with the popup hidden, another app in front, or after you press End:
 
   | Keys (Windows) | Keys (Mac) | Copies |
   | --- | --- | --- |
   | `Ctrl` `Alt` `1` | `⌘` `⌥` `1` | Their last turn |
-  | `Ctrl` `Alt` `2` | `⌘` `⌥` `2` | Both of you, since your last copy |
+  | `Ctrl` `Alt` `2` | `⌘` `⌥` `2` | The last 4 turns, both of you |
   | `Ctrl` `Alt` `3` | `⌘` `⌥` `3` | The whole conversation |
 
-  If you press a key while they're still talking, it waits about a second for their last words. Press it twice to copy straight away.
+  A key copies at once, with their words still being said marked *(still talking)*. Press it twice while they talk to wait for their last words. A **turn** is everything one person says before the other really replies, so the last 4 turns is usually them, you, them, you.
+
+  The keys are registered again after the computer wakes or is unlocked. If another app already uses one of them, it is shown struck through in red on the home page and in the popup, and its button still copies.
 - **Hide** keeps listening with the popup out of the way. **End** stops listening and opens the conversation on the home page.
 - **Sessions** on the home page lists every past conversation. Open one to read it as text messages, copy it all, or delete it.
 
@@ -53,9 +55,18 @@ Copies and bubbles read like written text: fillers ("um", "uh") and words said t
 - Sessions are saved only on your computer, and you can delete each one. To remove everything, delete the app's data folder: `%APPDATA%\Listen Popup` on Windows, `~/Library/Application Support/Listen Popup` on a Mac.
 - The popup is an ordinary window. It shows up in screen shares like any other app.
 
+## For a call that matters
+
+Tested over a 7-minute stress run with headphones dropping out, the computer's sound cutting out and the speech engine restarting: every line was kept, with the right speaker. Four settings make it steadier still:
+
+1. **Bluetooth headphones: use your laptop's microphone, in the app and in your call app.** When any app opens a Bluetooth headset's microphone, Windows switches the headset to its low-quality *Hands-Free* call mode, a known cause of cutting in and out ([Microsoft](https://learn.microsoft.com/windows-hardware/drivers/bluetooth/bluetooth-classic-audio)). Keep the headphones for sound only. The popup shows a tip if it notices the Hands-Free microphone.
+2. **Play the call through the Windows default speaker or headphones.** System sound is captured from the device that was the default when listening began ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording)). If you plug or unplug headphones mid-call, the app reopens that side on its own in about a second, and the other side keeps listening.
+3. **Turn off exclusive control.** In *Sound settings → More sound settings*, open your speaker or headphones and your microphone, then *Properties → Advanced* and untick *Allow applications to take exclusive control*. An app in exclusive mode silences what the app can capture ([Microsoft](https://learn.microsoft.com/en-us/windows/win32/coreaudio/exclusive-mode-streams)). On the *Communications* tab, choose *Do nothing*.
+4. **Laptop power: plugged in, performance mode.** Quiet or battery-saving modes limit the processor and graphics chip, which makes the words appear later.
+
 ## Good to know
 
-- **The other side isn't heard?** The app hears whatever your computer plays through its **default** speaker or headphones. Set your call app's output to the system default.
+- **The other side isn't heard?** The app hears whatever your computer plays through its **default** speaker or headphones. Set your call app's output to the system default (see *For a call that matters*).
 - **Speakers or headphones:** both work. With speakers your microphone also hears the other person, so a line of yours waits 2.5 seconds and is dropped if the same words came from the computer's sound.
 - **Language:** English. The models used are Whisper large-v3-turbo (graphics chip) and base.en (processor).
 - **Use the processor even with an NVIDIA card:** start the app with the environment variable `LISTEN_POPUP_CPU=1`.

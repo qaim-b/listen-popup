@@ -49,10 +49,11 @@
   }
   function tick() { if (listeningSince) $('#live-text').textContent = `Listening · ${length(listeningSince)}`; }
   setInterval(tick, 15000);
-  lp.keys().then((keys) => {
-    const list = $('#keys');
-    for (const k of keys) { const li = el('li'); li.append(el('kbd', '', k.label), document.createTextNode(k.working ? k.what : `${k.what} (this key is taken by another app)`)); list.append(li); }
-  });
+  // the copy keys, checked again every 15 s (a key another app held may come free: the app retries every 30 s)
+  const paintKeys = () => lp.keys().then((keys) => {
+    $('#keys').replaceChildren(...keys.map((k) => { const li = el('li'); li.append(el('kbd', k.working ? '' : 'taken', k.label), document.createTextNode(k.working ? k.what : `${k.what} (this key is taken by another app; the popup's button still works)`)); return li; }));
+  }).catch(() => {});
+  paintKeys(); setInterval(paintKeys, 15000);
 
   // ── sessions ──
   async function paintList() {

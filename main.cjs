@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
-const { app, BrowserWindow, ipcMain, globalShortcut, clipboard, session, desktopCapturer, screen, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, globalShortcut, clipboard, session, desktopCapturer, screen, systemPreferences, powerMonitor } = require('electron');
 const { createLocalSpeech } = require('./lib/local-speech.cjs');
 const { createSetup } = require('./lib/setup.cjs');
 const { createSessions, wordsOf } = require('./lib/sessions.cjs');
@@ -20,7 +20,7 @@ if (!app.requestSingleInstanceLock()) app.exit(0);
 
 const KEYS = [
   { kind: 'turn', accelerator: 'CommandOrControl+Alt+1', name: 'Last turn', what: 'Their last turn' },
-  { kind: 'since', accelerator: 'CommandOrControl+Alt+2', name: 'Since last copy', what: 'Both of you, since your last copy' },
+  { kind: 'recent', accelerator: 'CommandOrControl+Alt+2', name: 'Last 4 turns', what: 'The last 4 turns, both of you' },
   { kind: 'all', accelerator: 'CommandOrControl+Alt+3', name: 'Everything', what: 'The whole conversation' },
 ];
 
@@ -101,15 +101,20 @@ function turnsFor(lines, limit = 0) {
   });
 }
 
+// The copy keys work whenever the app runs: a key not yet registered (another app held it) is tried again every 30 s, and all of them
+// are registered again after the computer wakes or is unlocked (Windows can drop an app's keys then). A key another app holds is shown
+// as taken on the home page and in the popup; its button still works.
 function registerKeys() {
   for (const key of KEYS) {
+    if (globalShortcut.isRegistered(key.accelerator)) { keysWorking.add(key.kind); continue; }
     const ok = globalShortcut.register(key.accelerator, async () => {
       const result = await copy(key.kind).catch(() => null);
       send(popup, 'listen:copied', { kind: key.kind, result });
     });
-    if (ok) keysWorking.add(key.kind);
+    if (ok) keysWorking.add(key.kind); else keysWorking.delete(key.kind);
   }
 }
+function refreshKeys() { globalShortcut.unregisterAll(); keysWorking.clear(); registerKeys(); }
 
 // ── IPC ──────────────────────────────────────────────────────────────────────
 function wire() {
@@ -148,7 +153,7 @@ function wire() {
   ipcMain.handle('speech:transcribe', (_event, request) => speech.transcribe({ bytes: request && request.bytes, prompt: String((request && request.prompt) || '').slice(0, 400) }));
   ipcMain.handle('session:append', (_event, line) => { const saved = line && sessions.append({ who: line.who === 'you' ? 'you' : 'them', text: line.text, saidAt: Number(line.saidAt) }); return Boolean(saved); });
   ipcMain.handle('listen:state', () => { const s = sessions.current(); return s ? { listening: true, startedAt: s.startedAt, turns: turnsFor(s.lines, 60) } : { listening: false, turns: [] }; });
-  ipcMain.handle('listen:copy', (_event, kind) => copy(['turn', 'since', 'all'].includes(kind) ? kind : 'turn'));
+  ipcMain.handle('listen:copy', (_event, kind) => copy(['turn', 'recent', 'since', 'all'].includes(kind) ? kind : 'turn'));
   ipcMain.on('listen:flushed', (_event, id, data) => { const done = pending.get(id); if (done) done({ partial: String((data && data.partial) || '').slice(0, 2000), speaking: Boolean(data && data.speaking) }); });
 
   ipcMain.handle('sessions:list', () => sessions.list().map((m) => ({ ...m, first: Copy.clean(m.first, { settings }).text })));
@@ -169,6 +174,9 @@ app.whenReady().then(() => {
   });
   wire();
   registerKeys();
+  powerMonitor.on('resume', refreshKeys);
+  powerMonitor.on('unlock-screen', refreshKeys);
+  setInterval(registerKeys, 30000);
   createHome();
   createPopup();   // loaded hidden now, so Listen mode opens it at once
   if (setup.status().ready) speech.start().catch(() => {});   // warm, so Listen mode opens at once
