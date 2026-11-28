@@ -57,3 +57,6 @@ kbd { min-width: 74px; padding: 2px 6px; border: 1px solid rgba(20, 24, 40, .16)
 .copy.done { border-color: #9fd5b3; background: var(--done); color: var(--done-ink); }
 .copy.none { border-color: rgba(20, 24, 40, .14); background: var(--btn); color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* a copy key another app holds */
+.taken { color: #b4271c !important; text-decoration: line-through; }

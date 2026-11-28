@@ -13,14 +13,19 @@
   lp.keys().then((keys) => {
     const card = $('#keys-card');
     for (const k of keys) {
-      const row = el('div', 'key-row'); row.append(el('kbd', '', k.label), el('span', '', k.what)); card.append(row);
-      const button = el('button', `copy${k.kind === 'since' ? ' primary' : ''}`); button.type = 'button';
-      const name = el('span', 'name', k.name); const key = el('span', 'key', k.label);
+      const kbd = el('kbd', '', k.label); kbd.dataset.kind = k.kind;
+      const row = el('div', 'key-row'); row.append(kbd, el('span', '', k.what)); card.append(row);
+      const button = el('button', `copy${k.kind === 'recent' ? ' primary' : ''}`); button.type = 'button';
+      const name = el('span', 'name', k.name); const key = el('span', 'key', k.label); key.dataset.kind = k.kind;
       button.append(name, key); button.addEventListener('click', () => press(k.kind));
       buttons[k.kind] = { button, name, key, label: k.name, keyText: k.label };
       $('#actions').append(button);
     }
+    markKeys(keys);
   });
+  // a key another app holds is struck through in red (its button still copies); checked again every 15 s, as the app retries every 30 s
+  function markKeys(keys) { for (const k of keys) for (const n of document.querySelectorAll(`[data-kind="${k.kind}"]`)) { n.classList.toggle('taken', !k.working); n.title = k.working ? '' : 'Another app is using this key, so it does not copy. The button still works.'; } }
+  setInterval(() => lp.keys().then(markKeys).catch(() => {}), 15000);
   async function press(kind) {
     const b = buttons[kind]; if (!b || b.button.disabled) return;
     b.button.disabled = true; b.name.textContent = 'Copying…';
@@ -61,7 +66,17 @@
       else rows.push(turnEl(who, text, !said));
     }
     if (!rows.length) rows.push(el('p', 'wait', 'Listening. What they say shows on the left, what you say on the right. Copy it with the buttons below.'));
-    feed.replaceChildren(...rows);
+    // only what changed is drawn again: the bubbles already on screen stay, so the words being said update one bubble, not the whole
+    // conversation, several times a second
+    for (const n of rows) n.dataset.k = `${n.className}|${n.textContent}`;
+    const have = [...feed.children];
+    let shift = have.findIndex((n) => n.dataset.k === rows[0].dataset.k);
+    if (shift < 0) shift = have.length;
+    for (const n of have.slice(0, shift)) n.remove();
+    const kept = have.slice(shift); let same = 0;
+    while (same < kept.length && same < rows.length && kept[same].dataset.k === rows[same].dataset.k) same += 1;
+    for (const n of kept.slice(same)) n.remove();
+    if (same < rows.length) feed.append(...rows.slice(same));
     if (follow) feed.scrollTop = feed.scrollHeight;
   }
   async function poll() {
@@ -83,7 +98,8 @@
       : s.error ? `Speech engine: ${s.error}`
         : !s.hasMic ? (s.micError === 'blocked' ? `The microphone is blocked. Allow it for Listen Popup in ${mac ? 'System Settings › Privacy & Security › Microphone' : 'Settings › Privacy › Microphone'}, then press End and start again.` : 'No microphone was found, so only the other side is written down.')
           : !s.hasSystem ? `The other side cannot be heard: this computer's sound could not be captured.${mac ? ' Allow Screen & System Audio Recording for Listen Popup in System Settings › Privacy & Security, then press End and start again.' : ''}`
-            : s.micQuiet ? 'Almost no sound is coming from your microphone. Check it is the system default and not muted.' : '';
+            : s.micQuiet ? 'Almost no sound is coming from your microphone. Check it is the system default and not muted.'
+              : s.handsFree ? "Tip: your Bluetooth headphones' microphone is in use, which switches them to a low-quality call mode that can cut in and out. For a steady call, use your laptop's microphone and keep the headphones for sound." : '';
     const box = $('#warn'); box.hidden = !warn; if (box.textContent !== warn) box.textContent = warn;
   }, 500);
 

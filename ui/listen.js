@@ -40,7 +40,11 @@
           if (job.generation !== live.generation) continue;
           setPartial(job.source, '');
           handleLine(text, job.segment, job.source);
-        } catch (error) { live.error = String(error && error.message || error).replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, ''); }
+        } catch (error) {
+          // the speech engine stopped (it crashed, or is starting again): the next request starts it, so this phrase is tried once more
+          if (!job.retried) { job.retried = true; await new Promise((resolve) => setTimeout(resolve, 500)); tq.finals.unshift(job); continue; }
+          live.error = String(error && error.message || error).replace(/^Error invoking remote method '[^']+': (?:\w*Error: )?/, '');
+        }
       }
     } finally { tq.busy = false; for (const resolve of tq.idle.splice(0)) resolve(); }
   }
@@ -121,6 +125,8 @@
     const partial = live.partial.them || '';
     const speaking = Boolean(them && them.segmenter.speaking) || Boolean(partial);
     if (request.flush && live.active) { try { await flushNow(1200); } catch { /* the copy goes ahead with what is saved */ } }
+    // a copy at once still has my last line: my lines waiting out the 2.5 s echo check are saved now, before the copy is made
+    else if (live.held.length) { for (const entry of live.held) { clearTimeout(entry.timer); commit(entry.clean, entry.segment, 'you'); } live.held = []; setPartial('you', ''); }
     lp.flushed(request.id, { partial, speaking });
   });
 
@@ -152,26 +158,69 @@
     for (const segment of pipe.segmenter.push(new Float32Array(frame))) enqueue(segment, pipe.source);
   }
 
+  // One pipeline per source. The sound is read on the audio thread (audio-tap.js), so a busy popup never drops it; the ScriptProcessor (on
+  // the page thread) only if the tap could not load.
+  function makePipe(ctx, stream, source) {
+    const input = ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
+    const processor = ctx.tapReady ? new AudioWorkletNode(ctx, 'listen-tap') : ctx.createScriptProcessor(2048, 1, 1);
+    const silent = ctx.createGain(); silent.gain.value = 0;
+    input.connect(processor); processor.connect(silent); silent.connect(ctx.destination);
+    const pipe = { source, stream, processor, segmenter: Audio.createSegmenter({ sampleRate: ctx.sampleRate }) };
+    if (ctx.tapReady) processor.port.onmessage = (event) => onAudio(event.data, pipe);
+    else processor.onaudioprocess = (event) => onAudio(event.inputBuffer.getChannelData(0), pipe);
+    // Microsoft: an app opening a Bluetooth headset's microphone switches the headset to its Hands-Free call mode (mono, low quality),
+    // a known cause of drop-outs; the steady fix is another microphone (the laptop's) with the headphones only for sound
+    if (source === 'you' && /hands-?free/i.test((stream.getAudioTracks()[0] || {}).label || '')) live.handsFree = true;
+    return pipe;
+  }
+  // One source opened again on its own, the other keeps listening: the phrase it was hearing is kept, then a new one is opened. When the
+  // headphones connect or disconnect, the computer's sound must be opened again: Windows' loopback capture stays on the device that was
+  // the default when it started.
+  async function restartSource(source) {
+    live.sourceBusy = live.sourceBusy || {};
+    if (live.sourceBusy[source] || !live.active) return;
+    live.sourceBusy[source] = true; live[source === 'you' ? 'micTriedAt' : 'sysTriedAt'] = Date.now();
+    try {
+      const old = live.pipes.find((p) => p.source === source);
+      if (old) {
+        try { old.processor.disconnect(); } catch { /* already disconnected */ }
+        for (const segment of old.segmenter.flush()) enqueue(segment, source);
+        try { old.stream.getTracks().forEach((t) => t.stop()); } catch { /* gone */ }
+        live.pipes = live.pipes.filter((p) => p !== old); live.streams = live.streams.filter((s) => s !== old.stream);
+      }
+      const stream = await soft(source === 'you' ? microphone() : systemAudio(), 8000);
+      if (!live.active || !live.ctx) { try { stream && stream.getTracks().forEach((t) => t.stop()); } catch { /* gone */ } return; }
+      if (!stream) { if (source === 'you') live.hasMic = false; else live.hasSystem = false; return; }
+      live.pipes.push(makePipe(live.ctx, stream, source)); live.streams.push(stream);
+      if (source === 'you') { live.hasMic = true; live.lastSignalAt = Date.now(); } else live.hasSystem = true;
+    } finally { live.sourceBusy[source] = false; }
+  }
+  // every 2 s: a source that stopped is opened again; a missing microphone (or computer sound that was there before) is tried every 4 s
+  function checkSources() {
+    if (!live.active) return;
+    for (const pipe of live.pipes) if (pipe.stream.getAudioTracks().some((t) => t.readyState === 'ended')) restartSource(pipe.source);
+    if (!live.pipes.some((p) => p.source === 'you') && Date.now() - (live.micTriedAt || 0) > 4000) restartSource('you');
+    if (live.hadSystem && !live.pipes.some((p) => p.source === 'them') && Date.now() - (live.sysTriedAt || 0) > 4000) restartSource('them');
+  }
+  let deviceTimer = null;
+  navigator.mediaDevices.addEventListener('devicechange', () => {
+    clearTimeout(deviceTimer);
+    deviceTimer = setTimeout(() => { if (!live.active || live.stopping) return; if (live.hadSystem) restartSource('them'); restartSource('you'); }, 1000);
+  });
+
   async function start() {
     if (live.active || live.starting) return;
     live.starting = true;
     try {
       const [system, mic] = await Promise.all([soft(systemAudio(), 12000), soft(microphone(), 12000)]);
       const ctx = new AudioContext({ sampleRate: 16000 });
+      try { await ctx.audioWorklet.addModule('audio-tap.js'); ctx.tapReady = true; } catch { ctx.tapReady = false; }
+      live.handsFree = false;
       const pipes = [];
-      for (const [stream, source] of [[system, 'them'], [mic, 'you']]) {
-        if (!stream) continue;
-        const input = ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
-        const processor = ctx.createScriptProcessor(2048, 1, 1);
-        const silent = ctx.createGain(); silent.gain.value = 0;
-        input.connect(processor); processor.connect(silent); silent.connect(ctx.destination);
-        const pipe = { source, processor, segmenter: Audio.createSegmenter({ sampleRate: ctx.sampleRate }) };
-        processor.onaudioprocess = (event) => onAudio(event.inputBuffer.getChannelData(0), pipe);
-        pipes.push(pipe);
-      }
-      Object.assign(live, { active: true, ctx, pipes, streams: [system, mic].filter(Boolean), hasSystem: Boolean(system), hasMic: Boolean(mic), startedAt: Date.now(), lastSignalAt: Date.now(), lastThemSignalAt: 0, partial: { them: '', you: '' }, held: [], recent: [], said: [], error: '' });
+      for (const [stream, source] of [[system, 'them'], [mic, 'you']]) if (stream) pipes.push(makePipe(ctx, stream, source));
+      Object.assign(live, { active: true, ctx, pipes, streams: [system, mic].filter(Boolean), hasSystem: Boolean(system), hadSystem: Boolean(system), hasMic: Boolean(mic), micTriedAt: Date.now(), sysTriedAt: Date.now(), startedAt: Date.now(), lastSignalAt: Date.now(), lastThemSignalAt: 0, partial: { them: '', you: '' }, held: [], recent: [], said: [], error: '' });
       live.recentShort = new Map();
-      live.timers = [setInterval(partialTick, 120)];
+      live.timers = [setInterval(partialTick, 120), setInterval(checkSources, 2000)];
     } finally { live.starting = false; heard(); }
   }
 
@@ -196,7 +245,7 @@
     partials() { const held = live.held.map((e) => e.clean); const now = live.partial.you || ''; return { them: live.partial.them || '', youDone: held.join(' '), you: held.includes(now) ? '' : now }; },
     status() {
       const now = Date.now();
-      return { active: live.active, hasSystem: live.hasSystem, hasMic: live.hasMic, micError: live.micError, error: live.error || '', micQuiet: live.active && live.hasMic && now - live.lastSignalAt > 20000, startedAt: live.startedAt };
+      return { active: live.active, hasSystem: live.hasSystem, hasMic: live.hasMic, micError: live.micError, error: live.error || '', micQuiet: live.active && live.hasMic && now - live.lastSignalAt > 20000, handsFree: Boolean(live.active && live.handsFree), startedAt: live.startedAt };
     },
     /** For checks without a microphone: a line as if heard, or the words being said. */
     hear(text, source = 'them') { const segment = { voicedMs: 3000, durationMs: 1000, saidAt: Date.now() }; handleLine(String(text), segment, source === 'you' ? 'you' : 'them'); },

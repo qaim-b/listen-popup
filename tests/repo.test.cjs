@@ -42,3 +42,17 @@ test('the wiring: three copy keys always on, the screen share\'s sound for the o
   assert.match(main, /contextIsolation: true, nodeIntegration: false, sandbox: true/);
   assert.doesNotMatch(main, /setContentProtection/, 'the popup is visible in screen shares like any window');
 });
+
+test('the keys keep working and the sound survives device changes', () => {
+  const main = fs.readFileSync(path.join(ROOT, 'main.cjs'), 'utf8');
+  assert.match(main, /kind: 'recent', accelerator: 'CommandOrControl\+Alt\+2', name: 'Last 4 turns'/);
+  assert.match(main, /powerMonitor\.on\('resume', refreshKeys\);/);
+  assert.match(main, /powerMonitor\.on\('unlock-screen', refreshKeys\);/);
+  assert.match(main, /setInterval\(registerKeys, 30000\);/);
+  const listen = fs.readFileSync(path.join(ROOT, 'ui', 'listen.js'), 'utf8');
+  assert.match(listen, /addEventListener\('devicechange'/, 'a device change reopens only the side that changed');
+  assert.match(listen, /setInterval\(checkSources, 2000\)/);
+  assert.match(listen, /await ctx\.audioWorklet\.addModule\('audio-tap\.js'\)/, 'the sound is read on the audio thread');
+  assert.ok(fs.existsSync(path.join(ROOT, 'ui', 'audio-tap.js')));
+  assert.match(fs.readFileSync(path.join(ROOT, 'lib', 'local-speech.cjs'), 'utf8'), /form\.append\('response_format', 'json'\);/, 'the text alone: faster');
+});

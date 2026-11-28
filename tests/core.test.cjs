@@ -117,3 +117,13 @@ test('a phrase is cut at a pause and encoded as 16 kHz WAV', () => {
   const wav = Audio.encodeWav(out[0].samples, 16000);
   assert.equal(Buffer.from(wav).toString('ascii', 0, 4), 'RIFF');
 });
+
+test('the last 4 turns, both sides, whoever spoke; copies at once by default', () => {
+  const chat = [
+    { t: 0, text: 'Them: Thanks for joining.' }, { t: 3000, text: 'You: Thanks for having me.' },
+    { t: 6000, text: 'Them: Our client is a bakery chain.' }, { t: 9000, text: 'Them: Profits fell by a fifth.' },
+    { t: 13000, text: 'You: Can I check the objective?' }, { t: 17000, text: 'Them: Profit over three years.' },
+  ];
+  assert.equal(Copy.copyOf('recent', chat, { marker: -1 }).text, 'Me: Thanks for having me.\n\nThem: Our client is a bakery chain. Profits fell by a fifth.\n\nMe: Can I check the objective?\n\nThem: Profit over three years.');
+  assert.equal(Copy.DEFAULTS.waitForFinal, false, 'a key copies at once');
+});
