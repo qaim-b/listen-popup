@@ -1,7 +1,7 @@
 {
   "name": "listen-popup",
   "productName": "Listen Popup",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Live captions of both sides of a call, as text messages, copied with one key. Speech is turned into text on your own computer.",
   "main": "main.cjs",
   "license": "MIT",

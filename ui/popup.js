@@ -6,7 +6,17 @@
   const $ = (s) => document.querySelector(s);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = text; return n; };
   const feed = $('#feed'); let follow = true; let lastKey = ''; let startedAt = 0; let busy = false; let again = false; let ending = false;
-  feed.addEventListener('scroll', () => { follow = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60; });
+  // only a hand on the wheel, the bar or the keys leaves the newest words: a warning that opens above (the reader gets shorter) or many words
+  // at once do not count as scrolling up
+  let handAt = 0; let holding = false;
+  for (const name of ['wheel', 'touchmove', 'keydown']) feed.addEventListener(name, () => { handAt = Date.now(); }, { passive: true });
+  feed.addEventListener('pointerdown', () => { holding = true; }); window.addEventListener('pointerup', () => { if (holding) { holding = false; handAt = Date.now(); } });
+  feed.addEventListener('scroll', () => {
+    if (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60) follow = true;
+    else if (holding || Date.now() - handAt < 600) follow = false;
+    else if (follow) feed.scrollTop = feed.scrollHeight;
+  });
+  new ResizeObserver(() => { if (follow) feed.scrollTop = feed.scrollHeight; }).observe(feed);
 
   // ── the keys and the copy buttons ──
   const buttons = {};
@@ -44,11 +54,14 @@
   lp.onCopied(({ kind, result }) => flash(kind, result));   // a key pressed anywhere
 
   // ── the conversation ──
-  function turnEl(who, text, saying) {
+  // when a turn began: the clock time and, in brackets, the minutes into the session
+  const timeOf = (at) => (Number.isFinite(at) && startedAt ? `${new Date(startedAt + at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (${Math.floor(at / 60000)}m)` : '');
+  function turnEl(who, text, saying, at) {
     const box = el('div', `turn ${who === 'you' ? 'me' : 'them'}`);
     const bubble = el('p', 'bubble');
     if (saying) bubble.append(el('span', 'saying', text)); else bubble.textContent = text;
-    box.append(el('span', 'who', who === 'you' ? 'Me' : 'Them'), bubble);
+    const name = el('span', 'who', who === 'you' ? 'Me' : 'Them'); name.append(el('span', 'when', timeOf(at)));
+    box.append(name, bubble);
     return box;
   }
   function paint(state) {
@@ -57,13 +70,13 @@
     const key = `${turns.length}|${(turns[turns.length - 1] || {}).text || ''}|${now.youDone}|${now.them}|${now.you}`;
     if (key === lastKey) return;
     lastKey = key;
-    const rows = turns.map((t) => turnEl(t.who, t.text, false));
+    const rows = turns.map((t) => turnEl(t.who, t.text, false, t.at));
     // my lines in their short wait show as said, then the words still being said, each on the speaker's last bubble when it is theirs
     for (const [who, text, said] of [['you', now.youDone, true], ['them', now.them, false], ['you', now.you, false]]) {
       if (!text) continue;
       const last = rows[rows.length - 1];
       if (last && last.classList.contains(who === 'you' ? 'me' : 'them')) last.lastElementChild.append(said ? ` ${text}` : el('span', 'saying', ` ${text}`));
-      else rows.push(turnEl(who, text, !said));
+      else rows.push(turnEl(who, text, !said, Math.max(0, (now.since[who] || Date.now()) - startedAt)));
     }
     if (!rows.length) rows.push(el('p', 'wait', 'Listening. What they say shows on the left, what you say on the right. Copy it with the buttons below.'));
     // only what changed is drawn again: the bubbles already on screen stay, so the words being said update one bubble, not the whole

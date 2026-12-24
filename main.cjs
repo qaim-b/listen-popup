@@ -14,6 +14,8 @@ const { createSetup } = require('./lib/setup.cjs');
 const { createSessions, wordsOf } = require('./lib/sessions.cjs');
 const { chromiumSwitches, keyLabel } = require('./lib/platform.cjs');
 const Copy = require('./lib/listen-copy.cjs');
+const Names = require('./lib/names.cjs');
+const { createSettings } = require('./lib/settings.cjs');
 
 for (const [name, value] of chromiumSwitches(process.platform)) app.commandLine.appendSwitch(name, value);
 if (!app.requestSingleInstanceLock()) app.exit(0);
@@ -25,7 +27,7 @@ const KEYS = [
 ];
 
 let home = null; let popup = null;
-let setup = null; let speech = null; let sessions = null;
+let setup = null; let speech = null; let sessions = null; let saved = null;
 const settings = Copy.settingsOf({});
 const markers = new Map();   // session id -> t of the last line copied
 const pending = new Map();
@@ -57,6 +59,14 @@ function createPopup() {
   if (process.platform === 'darwin') popup.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   popup.loadFile(path.join(__dirname, 'ui', 'popup.html'));
   popup.on('close', (event) => { if (!app.isQuitting) { event.preventDefault(); popup.hide(); sessionsChanged(); } });
+}
+
+// Shown on a screen that exists: when the monitor it stood on was unplugged while it was hidden, it comes back on the main one.
+function showPopup() {
+  const b = popup.getBounds(); const main = screen.getPrimaryDisplay().workArea;
+  const seen = screen.getAllDisplays().some(({ workArea: a }) => Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x) >= 80 && b.y >= a.y - 20 && b.y <= a.y + a.height - 40);
+  if (!seen) popup.setBounds({ x: Math.round(main.x + (main.width - 420) / 2), y: main.y + 24, width: 420, height: Math.min(720, main.height - 60) });
+  popup.show();
 }
 
 // ── Copying ──────────────────────────────────────────────────────────────────
@@ -133,13 +143,13 @@ function wire() {
     const fresh = !sessions.current();
     sessions.start();
     if (!popup || popup.isDestroyed()) createPopup();
-    const begin = () => { popup.show(); if (fresh) send(popup, 'listen:begin'); };
+    const begin = () => { showPopup(); if (fresh) send(popup, 'listen:begin'); };
     if (popup.webContents.isLoading()) popup.webContents.once('did-finish-load', begin); else begin();
     sessionsChanged();
     return { ok: true };
   });
   ipcMain.handle('listen:status', () => { const s = sessions.current(); return { listening: Boolean(s), startedAt: s ? s.startedAt : 0, popupShown: Boolean(popup && !popup.isDestroyed() && popup.isVisible()) }; });
-  ipcMain.handle('popup:show', () => { if (popup && !popup.isDestroyed() && sessions.current()) popup.show(); sessionsChanged(); return true; });
+  ipcMain.handle('popup:show', () => { if (popup && !popup.isDestroyed() && sessions.current()) showPopup(); sessionsChanged(); return true; });
   ipcMain.handle('popup:hide', () => { if (popup && !popup.isDestroyed()) popup.hide(); sessionsChanged(); return true; });
   ipcMain.handle('listen:end', () => {
     sessions.flush();
@@ -150,8 +160,12 @@ function wire() {
     return done;
   });
 
-  ipcMain.handle('speech:transcribe', (_event, request) => speech.transcribe({ bytes: request && request.bytes, prompt: String((request && request.prompt) || '').slice(0, 400) }));
-  ipcMain.handle('session:append', (_event, line) => { const saved = line && sessions.append({ who: line.who === 'you' ? 'you' : 'them', text: line.text, saidAt: Number(line.saidAt) }); return Boolean(saved); });
+  ipcMain.handle('speech:transcribe', async (_event, request) => Names.fix(await speech.transcribe({ bytes: request && request.bytes, prompt: String((request && request.prompt) || '').slice(0, 200), effort: ['quick', 'careful'].includes(request && request.effort) ? request.effort : '' }), saved.names()));
+  ipcMain.handle('names:get', () => saved.names());
+  ipcMain.handle('names:set', (_event, text) => { try { return { names: saved.setNames(text) }; } catch (error) { return { error: `The names could not be saved: ${error.message}` }; } });
+  ipcMain.handle('session:append', (_event, line) => { const saved = line && sessions.append({ who: line.who === 'you' ? 'you' : 'them', text: line.text, saidAt: Number(line.saidAt), key: String(line.key || '').slice(0, 40) }); return Boolean(saved); });
+  ipcMain.handle('session:improve', (_event, keys, text) => sessions.improve(keys, text));
+  ipcMain.handle('speech:fast', () => speech.status().fast);
   ipcMain.handle('listen:state', () => { const s = sessions.current(); return s ? { listening: true, startedAt: s.startedAt, turns: turnsFor(s.lines, 60) } : { listening: false, turns: [] }; });
   ipcMain.handle('listen:copy', (_event, kind) => copy(['turn', 'recent', 'since', 'all'].includes(kind) ? kind : 'turn'));
   ipcMain.on('listen:flushed', (_event, id, data) => { const done = pending.get(id); if (done) done({ partial: String((data && data.partial) || '').slice(0, 2000), speaking: Boolean(data && data.speaking) }); });
@@ -164,9 +178,10 @@ function wire() {
 
 app.whenReady().then(() => {
   const userData = app.getPath('userData');
+  saved = createSettings({ fs, path, file: path.join(userData, 'settings.json') });
   const bundledEngine = app.isPackaged && process.platform === 'darwin' ? path.join(process.resourcesPath, 'engine', 'whisper-server') : '';
   setup = createSetup({ fs, path, os, spawnSync, crypto, dir: path.join(userData, 'speech'), bundledEngine, forceCpu: process.env.LISTEN_POPUP_CPU === '1' });   // LISTEN_POPUP_CPU=1: the processor engine even with an NVIDIA card
-  speech = createLocalSpeech({ fs, path, spawn, readConfig: () => ({ ...(setup.config() || {}), vocabulary: '' }), defaultDir: () => path.join(userData, 'speech') });
+  speech = createLocalSpeech({ fs, path, spawn, readConfig: () => ({ ...(setup.config() || {}), vocabulary: Names.hint(saved.names()) }), defaultDir: () => path.join(userData, 'speech') });
   sessions = createSessions({ fs, path, dir: path.join(userData, 'sessions') });
   // what this computer plays (the other side of a call) comes in as the screen share's sound; the picture is not used
   session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {

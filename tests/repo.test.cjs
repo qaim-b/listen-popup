@@ -56,3 +56,11 @@ test('the keys keep working and the sound survives device changes', () => {
   assert.ok(fs.existsSync(path.join(ROOT, 'ui', 'audio-tap.js')));
   assert.match(fs.readFileSync(path.join(ROOT, 'lib', 'local-speech.cjs'), 'utf8'), /form\.append\('response_format', 'json'\);/, 'the text alone: faster');
 });
+
+test('each turn has its time; the popup leaves the newest words only by hand; nothing blinks when a line is saved', () => {
+  const popup = fs.readFileSync(path.join(ROOT, 'ui', 'popup.js'), 'utf8'); const listen = fs.readFileSync(path.join(ROOT, 'ui', 'listen.js'), 'utf8');
+  assert.match(popup, /\(\$\{Math\.floor\(at \/ 60000\)\}m\)/);
+  assert.match(popup, /else if \(holding \|\| Date\.now\(\) - handAt < 600\) follow = false;/);
+  assert.match(listen, /setPartial\(job\.source, restOf\(job, text\), true\);/);
+  assert.match(listen, /\.\.\.\(fast \? Audio\.LISTENING : Audio\.PROCESSOR\)/, 'longer pieces only where the engine hears 30 s');
+});

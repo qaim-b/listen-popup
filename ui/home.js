@@ -55,6 +55,19 @@
   }).catch(() => {});
   paintKeys(); setInterval(paintKeys, 15000);
 
+  // ── names to expect ── saved half a second after the last key, and at once when the box is left; the next words heard already use them
+  const names = $('#names'); let namesTimer = null; let namesSaved = '';
+  async function saveNames() {
+    clearTimeout(namesTimer); namesTimer = null;
+    const text = names.value; if (text === namesSaved) return;
+    const result = await lp.saveNames(text).catch((error) => ({ error: error.message }));
+    if (result.error) { $('#names-note').textContent = result.error; return; }
+    namesSaved = text; $('#names-note').textContent = 'Saved';
+  }
+  lp.names().then((text) => { namesSaved = text; if (!names.value) names.value = text; }).catch(() => {});
+  names.addEventListener('input', () => { $('#names-note').textContent = ''; clearTimeout(namesTimer); namesTimer = setTimeout(saveNames, 500); });
+  names.addEventListener('blur', saveNames);
+
   // ── sessions ──
   async function paintList() {
     const sessions = await lp.sessions();
@@ -74,7 +87,7 @@
     const s = await lp.session(id);
     if (!s) { closeSession(); return; }
     openId = id;
-    $('#list-view').hidden = true; $('#session-view').hidden = false;
+    $('#list-view').hidden = true; $('#names-view').hidden = true; $('#session-view').hidden = false;
     $('#session-title').textContent = when(s.startedAt);
     $('#session-meta').textContent = `${length(s.startedAt, s.endedAt)} · ${s.words.toLocaleString('en-US')} words${s.live ? ' · still listening' : ''}`;
     const rows = s.turns.map((t) => { const box = el('div', `turn ${t.who === 'you' ? 'me' : 'them'}`); box.append(el('span', 'who', t.who === 'you' ? 'Me' : 'Them'), el('p', 'bubble', t.text)); return box; });
@@ -83,7 +96,7 @@
     resetDelete();
     window.scrollTo(0, 0);
   }
-  function closeSession() { openId = null; $('#session-view').hidden = true; $('#list-view').hidden = false; paintList(); }
+  function closeSession() { openId = null; $('#session-view').hidden = true; $('#names-view').hidden = false; $('#list-view').hidden = false; paintList(); }
   $('#back').addEventListener('click', closeSession);
   $('#copy-all').addEventListener('click', async () => {
     const b = $('#copy-all'); const result = await lp.copySession(openId);

@@ -21,6 +21,17 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  # the real engine and models on a computer without a graphics card
+  engine:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: node tests/engine.check.cjs
+
   windows:
     needs: test
     runs-on: windows-latest
@@ -30,6 +41,9 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx electron-builder --win --publish never
+      - name: Open the built app, let it set itself up, listen once
+        timeout-minutes: 10
+        run: node tests/app.check.cjs "dist/win-unpacked/Listen Popup.exe"
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: dist/*.exe, if-no-files-found: error }
 
@@ -60,7 +74,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, mac]
+    needs: [engine, windows, mac]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

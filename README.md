@@ -28,6 +28,8 @@ On a Mac, allow the **Microphone** and **Screen & System Audio Recording** permi
 ## Using it
 
 - **Listen mode** opens the popup at the top of your screen. It stays on top of other windows, and you can drag it by its top bar or resize it.
+- Each turn shows the time it began and, in brackets, how many minutes into the conversation that was.
+- **Names to expect** on the home page is for people, companies and words the app could not know. Type them once, separated by commas, before a call; they're kept for the next one. If a name still comes out wrong, write the wrong spelling after it in brackets, as in `Nguyen (Newen)`, and it's corrected from then on.
 - **Copy keys** work anywhere, even with the popup hidden, another app in front, or after you press End:
 
   | Keys (Windows) | Keys (Mac) | Copies |
@@ -52,7 +54,7 @@ Copies and bubbles read like written text: fillers ("um", "uh") and words said t
 
 - Audio never leaves your computer. The speech engine only accepts connections from the same computer (`127.0.0.1`).
 - The only network use is the one-time download of the engine and model, from their official GitHub and Hugging Face pages.
-- Sessions are saved only on your computer, and you can delete each one. To remove everything, delete the app's data folder: `%APPDATA%\Listen Popup` on Windows, `~/Library/Application Support/Listen Popup` on a Mac.
+- Sessions and your list of names are saved only on your computer. You can delete each session. To remove everything, delete the app's data folder: `%APPDATA%\Listen Popup` on Windows, `~/Library/Application Support/Listen Popup` on a Mac.
 - The popup is an ordinary window. It shows up in screen shares like any other app.
 
 ## For a call that matters
@@ -68,7 +70,8 @@ Tested over a 7-minute stress run with headphones dropping out, the computer's s
 
 - **The other side isn't heard?** The app hears whatever your computer plays through its **default** speaker or headphones. Set your call app's output to the system default (see *For a call that matters*).
 - **Speakers or headphones:** both work. With speakers your microphone also hears the other person, so a line of yours waits 2.5 seconds and is dropped if the same words came from the computer's sound.
-- **Language:** English. The models used are Whisper large-v3-turbo (graphics chip) and base.en (processor).
+- **A name keeps coming out wrong?** Speech recognition guesses at names it has never seen. Add them under *Names to expect*.
+- **Language:** English. The models used are Whisper large-v3-turbo (graphics chip) and base.en (processor). base.en is much smaller, so a computer without a graphics chip gets more words wrong.
 - **Use the processor even with an NVIDIA card:** start the app with the environment variable `LISTEN_POPUP_CPU=1`.
 
 ## Run from source (Windows, macOS, Linux)
@@ -84,7 +87,7 @@ npm start
 
 On Linux the first launch downloads the processor engine and the base.en model. On a Mac running from source, install the engine first with `brew install whisper-cpp`.
 
-`npm test` runs the tests, and `npm run dist` builds an installer for your system.
+`npm test` runs the tests, and `npm run dist` builds an installer for your system. `node tests/engine.check.cjs` downloads the real engine and both models (about 0.8 GB) and checks them on your processor; GitHub does the same before every release, and opens the built Windows app once.
 
 ## How it works
 
@@ -95,6 +98,7 @@ On Linux the first launch downloads the processor engine and the base.en model. 
 | Running whisper.cpp on this computer | `lib/local-speech.cjs` |
 | First-run download with checksums | `lib/setup.cjs` |
 | Turns, cleaning and what each key copies | `lib/listen-copy.cjs` |
+| The names you expect | `lib/names.cjs`, `lib/settings.cjs` |
 | Sessions saved on this computer | `lib/sessions.cjs` |
 | Windows, keys, wiring | `main.cjs`, `preload.cjs` |
 
